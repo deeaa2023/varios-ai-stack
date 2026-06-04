@@ -1,0 +1,26 @@
+# =============================================================
+#  aidlp_config.yaml — Configuration du filtre DLP
+# =============================================================
+
+# Entités sensibles à détecter et masquer
+# Liste complète : https://microsoft.github.io/presidio/supported_entities/
+entities:
+  - PERSON              # Noms de personnes
+  - EMAIL_ADDRESS       # Adresses email
+  - PHONE_NUMBER        # Numéros de téléphone
+  - CREDIT_CARD         # Numéros de carte bancaire
+  - IBAN_CODE           # Codes IBAN
+  - IP_ADDRESS          # Adresses IP
+  - NRP                 # Numéros nationaux (IBAN, SSN...)
+  - LOCATION            # Lieux géographiques
+  - DATE_TIME           # Dates et heures
+  - MEDICAL_LICENSE     # Licences médicales
+
+# Langues analysées (fr et en par défaut)
+languages:
+  - fr
+  - en
+
+# Seuil de confiance minimum (0.0 à 1.0)
+# En dessous de ce seuil, l'entité n'est pas masquée
+score_threshold: 0.6

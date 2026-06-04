@@ -1,0 +1,203 @@
+version: "3.9"
+
+# =============================================================
+#  Stack open source équivalent à VARIOS AI
+#  Composants :
+#    - LibreChat    : interface utilisateur + panel admin
+#    - aidlp        : proxy DLP (Data Loss Prevention)
+#    - LiteLLM      : gateway IA, budget, audit logs, routing
+#    - MongoDB       : base de données LibreChat
+#    - PostgreSQL    : base de données LiteLLM
+#    - Redis         : cache partagé
+# =============================================================
+
+networks:
+  frontend:        # LibreChat <-> utilisateurs
+  backend:         # LibreChat <-> aidlp <-> LiteLLM
+  db:              # bases de données (isolées)
+
+volumes:
+  mongodb_data:
+  postgres_data:
+  redis_data:
+  librechat_uploads:
+  litellm_logs:
+
+services:
+
+  # ------------------------------------------------------------------
+  # 1. MONGODB — base de données LibreChat
+  # ------------------------------------------------------------------
+  mongodb:
+    image: mongo:7
+    container_name: varios_mongodb
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD}
+      MONGO_INITDB_DATABASE: librechat
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # 2. POSTGRESQL — base de données LiteLLM
+  # ------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: varios_postgres
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: litellm
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - db
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # 3. REDIS — cache partagé
+  # ------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: varios_redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend
+      - db
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # 4. LITELLM — gateway IA, gouvernance, budgets, audit logs
+  #    → Dashboard admin sur http://localhost:4000/ui
+  # ------------------------------------------------------------------
+  litellm:
+    image: ghcr.io/berriai/litellm:main-latest
+    container_name: varios_litellm
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/litellm
+      REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      LITELLM_SALT_KEY: ${LITELLM_SALT_KEY}
+      UI_USERNAME: ${LITELLM_UI_USER}
+      UI_PASSWORD: ${LITELLM_UI_PASSWORD}
+      # Clés API des fournisseurs (compléter dans .env)
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-""}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-""}
+      AZURE_API_KEY: ${AZURE_API_KEY:-""}
+      AZURE_API_BASE: ${AZURE_API_BASE:-""}
+    volumes:
+      - ./litellm_config.yaml:/app/config.yaml:ro
+      - litellm_logs:/app/logs
+    command: ["--config", "/app/config.yaml", "--port", "4000", "--detailed_debug"]
+    ports:
+      - "4000:4000"   # Dashboard admin LiteLLM
+    networks:
+      - backend
+      - db
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:4000/health/liveliness"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # 5. AIDLP — proxy DLP, filtre les données sensibles
+  #    Les requêtes LibreChat passent ici avant LiteLLM
+  # ------------------------------------------------------------------
+  aidlp:
+    image: python:3.11-slim
+    container_name: varios_aidlp
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # URL du vrai endpoint LiteLLM (destination après filtrage)
+      TARGET_URL: http://litellm:4000
+      DLP_BLOCK_MODE: ${DLP_BLOCK_MODE:-mask}   # mask | block | log
+      DLP_LOG_LEVEL: ${DLP_LOG_LEVEL:-INFO}
+    volumes:
+      - ./aidlp_setup.sh:/setup.sh:ro
+      - ./aidlp_proxy.py:/app/proxy.py:ro
+      - ./aidlp_config.yaml:/app/config.yaml:ro
+    working_dir: /app
+    command: >
+      bash -c "pip install -q fastapi uvicorn httpx presidio-analyzer presidio-anonymizer spacy pyyaml &&
+               python -m spacy download en_core_web_sm -q &&
+               uvicorn proxy:app --host 0.0.0.0 --port 8080"
+    ports:
+      - "8080:8080"
+    networks:
+      - backend
+    depends_on:
+      - litellm
+
+  # ------------------------------------------------------------------
+  # 6. LIBRECHAT — interface chat utilisateur + panel admin
+  #    → Accès utilisateurs : http://localhost:3080
+  #    → Panel admin        : http://localhost:3080/admin
+  # ------------------------------------------------------------------
+  librechat:
+    image: ghcr.io/danny-avila/librechat:latest
+    container_name: varios_librechat
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      MONGO_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/librechat?authSource=admin
+      # LibreChat pointe vers aidlp (DLP) et non directement vers LiteLLM
+      OPENAI_API_KEY: ${LITELLM_MASTER_KEY}
+      OPENAI_REVERSE_PROXY: http://aidlp:8080/v1
+      # Authentification
+      JWT_SECRET: ${JWT_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      SESSION_EXPIRY: 1000*60*60*24*7
+      REFRESH_TOKEN_EXPIRY: 1000*60*60*24*30
+      # Admin
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
+      ALLOW_SOCIAL_LOGIN: "false"
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+    volumes:
+      - librechat_uploads:/app/client/public/images
+      - ./librechat.yaml:/app/librechat.yaml:ro
+    ports:
+      - "3080:3080"   # Interface utilisateur + admin
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      aidlp:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3080/api/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 5

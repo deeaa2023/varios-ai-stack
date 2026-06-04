@@ -1,0 +1,78 @@
+# =============================================================
+#  librechat.yaml — Configuration LibreChat
+#  Modèles exposés aux utilisateurs via LiteLLM/aidlp
+# =============================================================
+
+version: 1.1.5
+
+# ------------------------------------------------------------------
+# Endpoints personnalisés (pointent vers aidlp → LiteLLM)
+# ------------------------------------------------------------------
+endpoints:
+  custom:
+
+    - name: "GPT-4o"
+      apiKey: "${LITELLM_MASTER_KEY}"
+      baseURL: "http://aidlp:8080/v1"
+      models:
+        default: ["gpt-4o"]
+        fetch: false
+      titleConvo: true
+      titleModel: "gpt-4o-mini"
+      summarize: false
+      dropParams: ["stop"]
+
+    - name: "GPT-4o Mini"
+      apiKey: "${LITELLM_MASTER_KEY}"
+      baseURL: "http://aidlp:8080/v1"
+      models:
+        default: ["gpt-4o-mini"]
+        fetch: false
+      titleConvo: true
+      titleModel: "gpt-4o-mini"
+
+    - name: "Claude 3.5 Sonnet"
+      apiKey: "${LITELLM_MASTER_KEY}"
+      baseURL: "http://aidlp:8080/v1"
+      models:
+        default: ["claude-3-5-sonnet"]
+        fetch: false
+      titleConvo: true
+      titleModel: "gpt-4o-mini"
+
+    - name: "Llama 3 (local)"
+      apiKey: "${LITELLM_MASTER_KEY}"
+      baseURL: "http://aidlp:8080/v1"
+      models:
+        default: ["llama3-local"]
+        fetch: false
+      titleConvo: true
+      titleModel: "llama3-local"
+
+# ------------------------------------------------------------------
+# Interface utilisateur
+# ------------------------------------------------------------------
+interface:
+  privacyPolicy:
+    externalUrl: ""
+    openNewTab: true
+  termsOfService:
+    externalUrl: ""
+    openNewTab: true
+
+# ------------------------------------------------------------------
+# Paramètres de modération et sécurité
+# ------------------------------------------------------------------
+rateLimits:
+  fileUploads:
+    ipMax: 100
+    ipWindowInMinutes: 60
+    userMax: 50
+    userWindowInMinutes: 60
+
+# ------------------------------------------------------------------
+# Inscription et authentification
+# false = inscription fermée (invitations uniquement)
+# ------------------------------------------------------------------
+registration:
+  socialLogins: []

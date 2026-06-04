@@ -1,0 +1,90 @@
+# =============================================================
+#  litellm_config.yaml — Configuration du gateway LiteLLM
+#  Modèles disponibles, budgets, politiques d'accès
+# =============================================================
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
+
+  # Audit logs — toutes les requêtes sont enregistrées
+  store_prompts_in_spend_logs: true
+
+  # Interface admin activée
+  enable_admin_ui: true
+
+# ------------------------------------------------------------------
+# Modèles disponibles
+# Supprimer ou commenter les modèles non utilisés
+# ------------------------------------------------------------------
+model_list:
+
+  # OpenAI
+  - model_name: gpt-4o
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+
+  - model_name: gpt-4o-mini
+    litellm_params:
+      model: openai/gpt-4o-mini
+      api_key: os.environ/OPENAI_API_KEY
+
+  # Anthropic
+  - model_name: claude-3-5-sonnet
+    litellm_params:
+      model: anthropic/claude-sonnet-4-6
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # Ollama (modèle local, aucune clé nécessaire)
+  # Nécessite Ollama installé sur l'hôte
+  - model_name: llama3-local
+    litellm_params:
+      model: ollama/llama3
+      api_base: http://host.docker.internal:11434
+
+  # Azure OpenAI (optionnel)
+  # - model_name: gpt-4-azure
+  #   litellm_params:
+  #     model: azure/gpt-4
+  #     api_key: os.environ/AZURE_API_KEY
+  #     api_base: os.environ/AZURE_API_BASE
+  #     api_version: "2024-02-01"
+
+# ------------------------------------------------------------------
+# Politiques de budget (par équipe / utilisateur)
+# ------------------------------------------------------------------
+litellm_settings:
+  # Budget global mensuel en USD (0 = illimité)
+  max_budget: 500.0
+  budget_duration: 1mo
+
+  # Durée de rétention des logs
+  service_callback: ["langfuse"]   # optionnel : intégration observabilité
+
+router_settings:
+  # Fallback automatique si un modèle échoue
+  enable_pre_call_checks: true
+  retry_policy:
+    BadRequestErrorRetries: 0
+    RateLimitErrorRetries: 3
+    TimeoutErrorRetries: 2
+
+# ------------------------------------------------------------------
+# Groupes et budgets par équipe
+# Gérable aussi depuis le dashboard /ui
+# ------------------------------------------------------------------
+# Exemple de configuration de teams (à créer via API ou dashboard) :
+#
+#  Équipe "marketing" :
+#    - Accès : gpt-4o-mini, llama3-local
+#    - Budget mensuel : 50 USD
+#
+#  Équipe "tech" :
+#    - Accès : tous les modèles
+#    - Budget mensuel : 200 USD
+#
+#  Équipe "direction" :
+#    - Accès : gpt-4o, claude-3-5-sonnet
+#    - Budget mensuel : 100 USD
